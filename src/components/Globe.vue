@@ -20,7 +20,7 @@ import {createMarkers} from './globe/markers'
 import ScaleReadout from './globe/ScaleReadout.vue'
 import {createSelectMode} from './globe/selectMode'
 import {attachTouch} from './globe/touch'
-import {createViewer} from './globe/viewer'
+import {applyAntialiasing, createViewer} from './globe/viewer'
 
 // Dragging already means "rotate the globe", so the guess is committed with a
 // key instead of a click — the mouse aims, the key drops the pin.
@@ -371,8 +371,26 @@ watch(
   },
 )
 
+// Absent on touch: it does two ground lookups a frame, which a phone or tablet
+// has better uses for.
+function attachReadout() {
+  readout.value?.attach(viewer, () => markers.guess, aim)
+}
+
+// A tablet can gain or lose a mouse mid-game. After the DOM update, so a
+// readout coming back is there to attach; one leaving detaches itself.
+watch(
+  () => props.touch,
+  (touch) => {
+    if (!live()) return
+    applyAntialiasing(viewer, touch)
+    attachReadout()
+  },
+  {flush: 'post'},
+)
+
 onMounted(() => {
-  viewer = createViewer(container.value)
+  viewer = createViewer(container.value, props.touch)
   applyMinimumZoom(viewer)
   markers = createMarkers(viewer, () => props.accuracy)
   select = createSelectMode(viewer, {
@@ -404,7 +422,7 @@ onMounted(() => {
     attachTouch(viewer),
     scene.postRender.addEventListener(() => select.update(aim())),
   ]
-  readout.value.attach(viewer, () => markers.guess, aim)
+  attachReadout()
 
   // Start the border files downloading now rather than at the first reveal —
   // there is a whole round of aiming to cover the few MB. A failure here is
@@ -439,7 +457,12 @@ onBeforeUnmount(() => {
 <template>
   <div ref="container" class="globe">
     <!-- TEMPORARY measuring aid -->
-    <ScaleReadout ref="readout" :drop-key="DROP_KEY" :selecting="selecting" />
+    <ScaleReadout
+      v-if="!touch"
+      ref="readout"
+      :drop-key="DROP_KEY"
+      :selecting="selecting"
+    />
     <div v-if="touch && aiming" class="crosshair" aria-hidden="true"></div>
     <div
       v-if="copied"

@@ -21,7 +21,18 @@ export const HOME_HEIGHT = 22_000_000
 // A bit past whole-earth view.
 const MAX_ZOOM_DISTANCE = 40_000_000
 
-export function createViewer(container) {
+// Past this distance from the earth's center Cesium works the ground haze out
+// per pixel rather than per vertex, up to 64 light samples for each one, and
+// its default puts every round's opening height on the slow side. Twice the
+// farthest zoom is a distance the camera never reaches.
+const HAZE_PER_PIXEL_DISTANCE = MAX_ZOOM_DISTANCE * 2
+
+// Samples per pixel for smoothing edges. The mouse value is Cesium's default;
+// a phone or tablet GPU gets half the work.
+const MOUSE_MSAA_SAMPLES = 4
+const TOUCH_MSAA_SAMPLES = 2
+
+export function createViewer(container, touch) {
   const imagery = Cesium.ImageryLayer.fromProviderAsync(
     Cesium.ArcGisMapServerImageryProvider.fromUrl(IMAGERY_URL, {
       enablePickFeatures: false,
@@ -31,6 +42,9 @@ export function createViewer(container) {
 
   const viewer = new Cesium.Viewer(container, {
     baseLayer: imagery,
+    // Sorting overlapping transparency exactly takes extra full-screen buffers,
+    // and the only things here to overlap are a few pins and lines.
+    orderIndependentTranslucency: false,
     // Strip the stock widgets — this is a game view, not a GIS console.
     animation: false,
     baseLayerPicker: false,
@@ -47,9 +61,12 @@ export function createViewer(container) {
 
   const {scene, camera} = viewer
 
+  applyAntialiasing(viewer, touch)
+
   scene.backgroundColor = Cesium.Color.BLACK
   scene.globe.enableLighting = false
   scene.globe.showGroundAtmosphere = true
+  scene.globe.nightFadeOutDistance = HAZE_PER_PIXEL_DISTANCE
   scene.highDynamicRange = false
   // Nothing is ever below the surface, so let the globe swallow the terrain
   // depth test and keep the horizon clean.
@@ -74,4 +91,8 @@ export function createViewer(container) {
   })
 
   return viewer
+}
+
+export function applyAntialiasing(viewer, touch) {
+  viewer.scene.msaaSamples = touch ? TOUCH_MSAA_SAMPLES : MOUSE_MSAA_SAMPLES
 }
